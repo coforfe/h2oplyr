@@ -6,8 +6,8 @@ lang: es
 template:
   bootstrap: 5
   bslib:
-    primary: "#167d8d"
-    code-color: "#155064"
+    primary: "#1d6f9a"
+    code-color: "#8a1f4d"
 
 home:
   title: Manipulación de datos al estilo dplyr sobre marcos de H2O
@@ -21,9 +21,12 @@ authors:
 
 navbar:
   structure:
-    left: [intro, reference, articles, news]
+    left: [guide, reference, news]
     right: [search, english, github]
   components:
+    guide:
+      text: Guía
+      href: articles/h2oplyr-penguins.html
     english:
       text: English
       href: ../index.html

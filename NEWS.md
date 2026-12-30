@@ -62,7 +62,7 @@
 - Help pages describe the new grouped semantics; every export has an asserted
   example (83 exports).
 - The README is a short tour of the guide, with results computed by H2O.
-- `URL` and `BugReports` point to the GitHub repository.
+- `URL` and `BugReports` point to the package website and GitHub repository.
 
 # h2oplyr 0.3.0
 

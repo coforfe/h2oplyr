@@ -3,8 +3,8 @@ url: https://coforfe.github.io/h2oplyr/
 template:
   bootstrap: 5
   bslib:
-    primary: "#167d8d"
-    code-color: "#155064"
+    primary: "#1d6f9a"
+    code-color: "#8a1f4d"
 
 authors:
   Carlos Ortega:
@@ -12,9 +12,12 @@ authors:
 
 navbar:
   structure:
-    left: [intro, reference, articles, news]
+    left: [guide, reference, news]
     right: [search, spanish, github]
   components:
+    guide:
+      text: Guide
+      href: articles/h2oplyr-penguins.html
     spanish:
       text: Español
       href: es/index.html

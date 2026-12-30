@@ -22,7 +22,7 @@ instrucciones.
 <img src="https://raw.githubusercontent.com/coforfe/h2oplyr/main/man/figures/how-it-works.svg" width="100%" alt="R envía instrucciones al clúster de H2O, donde se quedan las filas; solo vuelven las que se piden" />
 </p>
 
-[Read this page in English](https://github.com/coforfe/h2oplyr#readme)
+**[Leer la guía](https://coforfe.github.io/h2oplyr/es/articles/h2oplyr-penguins.html)** · [English version](https://coforfe.github.io/h2oplyr/)
 
 ## Instalación
 
@@ -172,8 +172,10 @@ La lista completa está en [NEWS](https://github.com/coforfe/h2oplyr/blob/main/N
 
 ## Más información
 
-- [Guía completa en español](https://github.com/coforfe/h2oplyr/blob/main/pkgdown/es/h2oplyr-penguins.Rmd) (fuente) y
-  `vignette("h2oplyr-penguins")` en inglés, con la comparación con dplyr y ejercicios.
+- **[Guía completa en español](https://coforfe.github.io/h2oplyr/es/articles/h2oplyr-penguins.html)**: un caso
+  completo, la comparación con dplyr, las novedades y ejercicios. En R está en
+  inglés: `vignette("h2oplyr-penguins")`.
+- [Referencia de funciones](https://coforfe.github.io/h2oplyr/es/reference/index.html) (en inglés).
 - Dudas y errores: [abra una incidencia](https://github.com/coforfe/h2oplyr/issues).
 
 ---

@@ -24,7 +24,7 @@ transformation runs there, and R only sends the instructions.
 <img src="man/figures/how-it-works.svg" width="100%" alt="R sends instructions to the H2O cluster, where the rows stay; only the rows you ask to see come back" />
 </p>
 
-[Install](#install) · [Quick tour](#quick-tour) · [Coming from dplyr](#coming-from-dplyr) · [What's new](#whats-new-in-100) · [Limits](#good-to-know) · [Learn more](#learn-more)
+**[Read the guide](https://coforfe.github.io/h2oplyr/articles/h2oplyr-penguins.html)** · [Install](#install) · [Quick tour](#quick-tour) · [Coming from dplyr](#coming-from-dplyr) · [What's new](#whats-new-in-100) · [Limits](#good-to-know) · [Learn more](#learn-more)
 
 ## Install
 
@@ -172,10 +172,11 @@ The complete list is in [NEWS](https://github.com/coforfe/h2oplyr/blob/main/NEWS
 
 ## Learn more
 
-- `vignette("h2oplyr-penguins")`: the full guide, with a complete case, the
-  comparison with dplyr and exercises
-  ([source](https://github.com/coforfe/h2oplyr/blob/main/vignettes/h2oplyr-penguins.Rmd)).
-- [Resumen en español](https://github.com/coforfe/h2oplyr/blob/main/pkgdown/es/README.md).
+- **[Read the full guide](https://coforfe.github.io/h2oplyr/articles/h2oplyr-penguins.html)**: a complete case,
+  the comparison with dplyr, what is new and exercises. In R:
+  `vignette("h2oplyr-penguins")`.
+- [Function reference](https://coforfe.github.io/h2oplyr/reference/index.html).
+- [Web y guía en español](https://coforfe.github.io/h2oplyr/es/).
 - Questions and bugs: [open an issue](https://github.com/coforfe/h2oplyr/issues).
 
 ---

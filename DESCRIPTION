@@ -11,7 +11,7 @@ Description: Provides 'dplyr'-style verbs for remote 'H2O' frames: selection,
     table from 'dplyr' and reproducible examples using Palmer penguin
     measurements.
 License: MIT + file LICENSE
-URL: https://github.com/coforfe/h2oplyr
+URL: https://coforfe.github.io/h2oplyr/, https://github.com/coforfe/h2oplyr
 BugReports: https://github.com/coforfe/h2oplyr/issues
 Encoding: UTF-8
 Depends: R (>= 4.1.0)
