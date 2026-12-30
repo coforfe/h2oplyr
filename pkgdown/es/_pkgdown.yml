@@ -1,0 +1,134 @@
+# Spanish edition of the site, built into docs/es/ by the build script.
+# The English configuration is ../../_pkgdown.yml.
+url: https://coforfe.github.io/h2oplyr/es/
+lang: es
+
+template:
+  bootstrap: 5
+  bslib:
+    primary: "#167d8d"
+    code-color: "#155064"
+
+home:
+  title: Manipulación de datos al estilo dplyr sobre marcos de H2O
+  description: >
+    h2oplyr selecciona, filtra, transforma, resume, calcula dentro de grupos,
+    une y reestructura marcos de H2O; las filas no salen del clúster.
+
+authors:
+  Carlos Ortega:
+    href: https://github.com/coforfe
+
+navbar:
+  structure:
+    left: [intro, reference, articles, news]
+    right: [search, english, github]
+  components:
+    english:
+      text: English
+      href: ../index.html
+      aria-label: English version
+
+articles:
+- title: Guía
+  contents:
+  - h2oplyr-penguins
+
+reference:
+- title: Conectar e inspeccionar
+  desc: Envolver un marco de H2O existente, comprobar la conexión y mirar los datos remotos.
+  contents:
+  - h2o_tbl
+  - as_h2o
+  - h2o_available
+  - h_collect
+  - h_glimpse
+  - h_explain
+  - h_penguins
+- title: Filas
+  contents:
+  - h_filter
+  - h_filter_out
+  - h_arrange
+  - h_distinct
+  - h_drop_na
+  - starts_with("h_slice_")
+- title: Columnas
+  contents:
+  - h_select
+  - h_rename
+  - h_rename_with
+  - h_relocate
+  - h_pull
+  - h_mutate
+  - h_transmute
+  - h_mutate_across
+  - h_across
+  - h_pick
+- title: Grupos y resúmenes
+  contents:
+  - h_group_by
+  - h_ungroup
+  - h_group_keys
+  - h_group_vars
+  - h_summarise
+  - h_summarize
+  - h_summarize_across
+  - h_count
+  - h_add_count
+  - h_nest_by
+- title: Uniones y combinación de tablas
+  contents:
+  - ends_with("_join")
+  - h_bind_rows
+  - h_bind_cols
+- title: Reestructuración y valores ausentes
+  contents:
+  - h_pivot_longer
+  - h_pivot_wider
+  - h_separate
+  - h_unite
+  - h_fill
+  - h_replace_na
+  - h_replace_na_cols
+- title: Funciones de ventana
+  desc: Se reinician en cada grupo con `h_group_by()` o `.by`, dentro de `h_mutate()`, `h_filter()` y `h_summarize()`.
+  contents:
+  - h_lag
+  - h_lead
+  - h_roll_mean
+  - h_row_number
+  - h_min_rank
+  - h_dense_rank
+  - h_percent_rank
+  - h_cume_dist
+  - desc
+  - h_cumsum
+  - h_cummean
+  - h_cummin
+  - h_cummax
+- title: Funciones vectoriales auxiliares
+  contents:
+  - h_if_else
+  - h_case_when
+  - h_coalesce
+  - h_na_if
+  - h_between
+  - when_all
+  - when_any
+- title: Funciones de selección
+  contents:
+  - all_of
+  - any_of
+  - contains
+  - ends_with
+  - everything
+  - last_col
+  - matches
+  - num_range
+  - starts_with
+  - where
+- title: Paquete
+  contents:
+  - h2oplyr-package
+  - "`%.%`"

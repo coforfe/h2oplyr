@@ -1,0 +1,21 @@
+Package: h2oplyr
+Type: Package
+Title: Tidy Data Manipulation on Remote 'H2O' Frames
+Version: 1.0.0
+Authors@R: person("Carlos", "Ortega", email = "cof@qualityexcellence.es", role = c("aut", "cre"))
+Description: Provides 'dplyr'-style verbs for remote 'H2O' frames: selection,
+    filtering, mutation, grouped summaries, per-group window and cumulative
+    functions, slices, joins, reshaping and missing-value handling. Rows stay
+    in the 'H2O' cluster and every transformation is executed by 'H2O'; no
+    local table backend is used. Includes a usage guide with a translation
+    table from 'dplyr' and reproducible examples using Palmer penguin
+    measurements.
+License: MIT + file LICENSE
+URL: https://github.com/coforfe/h2oplyr
+BugReports: https://github.com/coforfe/h2oplyr/issues
+Encoding: UTF-8
+Depends: R (>= 4.1.0)
+Imports: h2o (>= 3.44.0.3)
+Suggests: dplyr (>= 1.2.0), knitr, rmarkdown, tidyr (>= 1.3.0)
+VignetteBuilder: knitr
+SystemRequirements: Java (>= 8), a running H2O cluster matching the h2o R package version

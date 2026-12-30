@@ -1,0 +1,29 @@
+<script>
+(function () {
+  function reveal(hash) {
+    var id = decodeURIComponent(hash.replace(/^#/, ""));
+    var target = id ? document.getElementById(id) : null;
+    if (!target) return false;
+    var pane = target.closest ? target.closest(".tab-pane") : null;
+    if (pane && !pane.classList.contains("active") && window.jQuery) {
+      window.jQuery('a[data-toggle="tab"][href="#' + pane.id + '"]').tab("show");
+    }
+    setTimeout(function () { target.scrollIntoView(); }, 60);
+    return true;
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    var links = document.querySelectorAll('a[href^="#"]:not([data-toggle])');
+    for (var i = 0; i < links.length; i++) {
+      links[i].addEventListener("click", function (ev) {
+        var h = this.getAttribute("href");
+        if (h.length > 1 && reveal(h)) { ev.preventDefault(); history.replaceState(null, "", h); }
+      });
+    }
+    if (location.hash) reveal(location.hash);
+  });
+  // rmarkdown builds and activates its tabsets after DOMContentLoaded, which can undo the
+  // first attempt: try again once everything has loaded, and whenever the hash changes.
+  window.addEventListener("load", function () { if (location.hash) reveal(location.hash); });
+  window.addEventListener("hashchange", function () { reveal(location.hash); });
+})();
+</script>

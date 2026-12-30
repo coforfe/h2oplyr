@@ -1,0 +1,8 @@
+^vignettes/h2oplyr-penguins[.]html$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^\.github$
+^\.gitignore$
+^README\.Rmd$
+^LICENSE\.md$

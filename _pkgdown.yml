@@ -1,0 +1,125 @@
+url: https://coforfe.github.io/h2oplyr/
+
+template:
+  bootstrap: 5
+  bslib:
+    primary: "#167d8d"
+    code-color: "#155064"
+
+authors:
+  Carlos Ortega:
+    href: https://github.com/coforfe
+
+navbar:
+  structure:
+    left: [intro, reference, articles, news]
+    right: [search, spanish, github]
+  components:
+    spanish:
+      text: Español
+      href: es/index.html
+      aria-label: Versión en español
+
+articles:
+- title: Guide
+  contents:
+  - h2oplyr-penguins
+
+reference:
+- title: Connect and inspect
+  desc: Wrap an existing H2O frame, check the connection and look at the remote data.
+  contents:
+  - h2o_tbl
+  - as_h2o
+  - h2o_available
+  - h_collect
+  - h_glimpse
+  - h_explain
+  - h_penguins
+- title: Rows
+  contents:
+  - h_filter
+  - h_filter_out
+  - h_arrange
+  - h_distinct
+  - h_drop_na
+  - starts_with("h_slice_")
+- title: Columns
+  contents:
+  - h_select
+  - h_rename
+  - h_rename_with
+  - h_relocate
+  - h_pull
+  - h_mutate
+  - h_transmute
+  - h_mutate_across
+  - h_across
+  - h_pick
+- title: Groups and summaries
+  contents:
+  - h_group_by
+  - h_ungroup
+  - h_group_keys
+  - h_group_vars
+  - h_summarise
+  - h_summarize
+  - h_summarize_across
+  - h_count
+  - h_add_count
+  - h_nest_by
+- title: Joins and binding
+  contents:
+  - ends_with("_join")
+  - h_bind_rows
+  - h_bind_cols
+- title: Reshaping and missing values
+  contents:
+  - h_pivot_longer
+  - h_pivot_wider
+  - h_separate
+  - h_unite
+  - h_fill
+  - h_replace_na
+  - h_replace_na_cols
+- title: Window functions
+  desc: Restart in every group with `h_group_by()` or `.by`, inside `h_mutate()`, `h_filter()` and `h_summarize()`.
+  contents:
+  - h_lag
+  - h_lead
+  - h_roll_mean
+  - h_row_number
+  - h_min_rank
+  - h_dense_rank
+  - h_percent_rank
+  - h_cume_dist
+  - desc
+  - h_cumsum
+  - h_cummean
+  - h_cummin
+  - h_cummax
+- title: Vector helpers
+  contents:
+  - h_if_else
+  - h_case_when
+  - h_coalesce
+  - h_na_if
+  - h_between
+  - when_all
+  - when_any
+- title: Selection helpers
+  contents:
+  - all_of
+  - any_of
+  - contains
+  - ends_with
+  - everything
+  - last_col
+  - matches
+  - num_range
+  - starts_with
+  - where
+- title: Package
+  contents:
+  - h2oplyr-package
+  - "`%.%`"

@@ -1,0 +1,14 @@
+/* The vignette carries its own page-level styles for the standalone CRAN HTML.
+   On the pkgdown site, give the page layout back to the site template so the
+   navbar, content column and "On this page" sidebar keep their usual widths.
+   The vignette's boxes, tables and result panels are left as they are. */
+html body {
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: var(--bs-body-bg) !important;
+  color: var(--bs-body-color) !important;
+  font-family: var(--bs-body-font-family) !important;
+  font-size: var(--bs-body-font-size) !important;
+  line-height: var(--bs-body-line-height) !important;
+}

@@ -1,0 +1,980 @@
+---
+title: "h2oplyr: dplyr-style data manipulation on H2O"
+subtitle: "Usage guide, translation from dplyr and what is new in version `r utils::packageVersion('h2oplyr')`"
+author: "Carlos Ortega"
+output:
+  rmarkdown::html_document:
+    theme: cosmo
+    highlight: tango
+    css: h2oplyr.css
+    includes:
+      after_body: tabs.html
+vignette: >
+  %\VignetteIndexEntry{h2oplyr: usage guide and translation from dplyr}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+library(h2oplyr)
+# The vignette is executed against a cluster started beforehand by the person
+# building it. Without one, the code is shown but not run.
+port <- Sys.getenv("H2OPLYR_VIGNETTE_PORT")
+if (nzchar(port)) {
+  h2o::h2o.init(ip = "127.0.0.1", port = as.integer(port), startH2O = FALSE)
+}
+connected <- h2o_available()
+has_dplyr <- requireNamespace("dplyr", quietly = TRUE)
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = connected)
+if (connected) h2o::h2o.no_progress()
+# Inline values are only computed when the code was executed.
+inl <- function(x) if (connected) format(x, big.mark = ",") else "–"
+```
+
+<div class="box box-key">
+**In one sentence.** h2oplyr lets you write dplyr-style pipelines for data
+that live in an [H2O](https://h2o.ai/) cluster: the rows stay in H2O and every
+transformation runs there, while R only sends the instructions.
+</div>
+
+<div class="parts">
+<a class="part" href="#p1-1"><span class="part-kicker">Part 1</span><span class="part-title">How to use h2oplyr</span><span class="part-text">From the first connection to grouped windows, step by step, with the Palmer penguins.</span></a>
+<a class="part" href="#p2-1"><span class="part-kicker">Part 2</span><span class="part-title">Coming from dplyr</span><span class="part-text">A translation table and the same pipelines computed by dplyr and h2oplyr.</span></a>
+<a class="part part-new" href="#new-1"><span class="part-kicker">Version 1.0.0</span><span class="part-title">What's new</span><span class="part-text">New features, fixes and behaviour changes, with links to where each one is used.</span></a>
+</div>
+
+Each tab starts with an index of its sections; the glossary and the references
+come after the tabs. Sections that use something introduced in version 1.0.0
+carry the label <span class="new">new in 1.0</span>.
+
+```{r not-executed, echo = FALSE, results = "asis", eval = TRUE}
+if (!connected) {
+  cat('<div class="box box-warn"><strong>Code-only build.</strong> No H2O cluster was',
+      'connected when this page was built, so the code is shown without results.',
+      'Start a cluster and rebuild the vignette to see them.</div>\n')
+}
+```
+
+# Guide, translation and what is new {.tabset}
+
+## Part 1 · How to use h2oplyr
+
+::: {.chips}
+**In this part**
+[1 · Who it is for](#p1-1) [2 · Three ideas](#p1-2)
+[3 · Connect and load data](#p1-3) [4 · Columns](#p1-4) [5 · Rows](#p1-5)
+[6 · New columns](#p1-6) [7 · Summaries by group](#p1-7)
+[8 · Calculations within groups](#p1-8) [9 · Combining and reshaping](#p1-9)
+[10 · A complete case](#p1-10) [11 · Limits and tips](#p1-11)
+:::
+
+### 1 · Who it is for and what you will learn {#p1-1}
+
+This guide is for R users who know dplyr, or at least the idea of a pipeline of
+verbs, and who keep data in H2O, typically because the data are too large for
+local memory or because the models will be trained in the same cluster.
+
+You will learn to connect to a cluster and load data, to select columns and
+rows, to create columns and summarise groups, to compute values *within*
+groups (group means, lags, ranks, running totals), to join and reshape tables,
+and to recognise what h2oplyr deliberately does not do.
+
+### 2 · Three ideas before starting {#p1-2}
+
+<div class="flow"><span>CSV file</span><span>H2OFrame</span><span>h2o_tbl</span><span>h2oplyr verbs</span><span>h2o_tbl, still in H2O</span></div>
+
+1. **An `h2o_tbl` is a handle, not a copy.** It is a small R object holding a
+   reference to an H2O frame plus the names of the grouping columns. Printing
+   it shows dimensions and column names; it does not download rows.
+   `as_h2o()` returns the underlying `H2OFrame`.
+2. **Expressions are translated, not executed in R.** In
+   `h_mutate(p, kg = body_mass_g / 1000)` the expression is read by a closed
+   interpreter that turns it into H2O operations. Arithmetic, comparisons,
+   common maths and text functions, the package helpers and the reductions
+   `mean()`, `sum()`, `min()`, `max()`, `sd()`, `var()`, `median()`, `n()`
+   and `n_distinct()` are understood. Any other function is rejected with an
+   error; it is never applied to downloaded data.
+3. **Order is explicit.** H2O does not promise any row order after joins or
+   summaries. Windows such as `h_lag()` follow the current order, so sort first
+   with `h_arrange()` when the result depends on it.
+
+<details>
+<summary>How the tables on this page are produced</summary>
+
+The calculations run in H2O. To *show* a result, the page downloads only its
+first rows with `h2o::h2o.head()`; the caption gives the full size of the
+remote result. The green lines come from `verified()`: each one is printed only
+after its condition has been checked on the whole remote result (the code of
+those checks is in the vignette source).
+
+```{r display-helpers}
+# Show the first rows of a remote result (display only).
+show_h2o <- function(x, columns = NULL, n = 6) {
+  frame <- as_h2o(x)
+  if (is.null(columns)) columns <- names(frame)
+  first <- h2o::h2o.head(frame[, columns], n)
+  caption <- sprintf("H2O result: %s rows × %s columns. First %s rows shown.",
+                     format(nrow(frame), big.mark = ","), ncol(frame), nrow(first))
+  knitr::kable(first, format = "html", align = "c", digits = 2, caption = caption)
+}
+# Print a confirmation only if the condition holds; stop the build otherwise.
+verified <- function(condition, text) {
+  stopifnot(isTRUE(condition))
+  knitr::asis_output(paste0('<p class="check">', text, "</p>"))
+}
+```
+
+</details>
+
+### 3 · Connect and load data {#p1-3}
+
+h2oplyr never starts or stops a cluster. Start one yourself, once per session,
+with a version that matches the `h2o` R package:
+
+```{r connect, eval = FALSE}
+h2o::h2o.init(nthreads = 2, max_mem_size = "2G")
+library(h2oplyr)
+```
+
+The package includes the Palmer penguins: 344 birds of three species measured
+on three islands of the Palmer Archipelago (Antarctica) in 2007–2009.
+`h_penguins()` uploads that CSV to H2O and returns an `h2o_tbl`:
+
+```{r load}
+penguins <- h_penguins()
+penguins
+h_glimpse(penguins)
+```
+
+```{r load-show}
+show_h2o(penguins)
+```
+
+There are eight variables: species, island, bill length and depth (mm),
+flipper length (mm), body mass (g), sex and year. Missing measurements are
+`NA`; `h_glimpse()` shows the H2O types (`enum` is a categorical column).
+
+For your own data, upload or import the file with H2O and wrap the frame:
+
+```{r own-data, eval = FALSE}
+frame <- h2o::h2o.uploadFile("my_data.csv")  # or h2o::h2o.importFile() for cluster paths
+my_data <- h2o_tbl(frame)
+```
+
+### 4 · Columns: select, rename, move and extract <span class="new">new in 1.0</span> {#p1-4}
+
+```{r columns}
+bills <- h_select(penguins, species, starts_with("bill_"))
+names(bills)
+
+numeric_only <- h_select(penguins, where(is.numeric))
+names(numeric_only)
+
+renamed <- penguins |>
+  h_rename(mass_g = body_mass_g) |>
+  h_rename_with(toupper, c(species, island)) |>
+  h_relocate(mass_g, .after = ISLAND)
+names(renamed)
+```
+
+Selections work on names and H2O types: `starts_with()`, `ends_with()`,
+`contains()`, `matches()`, `all_of()`, `any_of()`, `everything()`,
+`last_col()`, `num_range()`, ranges such as `species:island` and exclusions
+such as `-year`. `where()` accepts `is.numeric`, `is.character` and
+`is.factor`. These helpers keep working when dplyr is also attached.
+
+`h_pull()` extracts one column, which stays in H2O, so H2O functions can reduce it:
+
+```{r pull}
+mass <- h_pull(penguins, body_mass_g)
+class(mass)
+h2o::h2o.mean(mass, na.rm = TRUE)
+```
+
+<div class="box box-tip">
+**Tip.** `h_rename_with()` receives the column *names*, never the data, so any
+R function on character vectors (`toupper`, `gsub`, `make.names`...) can be used.
+</div>
+
+### 5 · Rows: filter, sort and slice <span class="new">new in 1.0</span> {#p1-5}
+
+```{r rows-filter}
+heavy_males <- h_filter(penguins, body_mass_g >= 5000, sex == "male")
+show_h2o(heavy_males, c("species", "island", "body_mass_g", "sex"), n = 4)
+```
+
+Several conditions are combined with AND; `when_any()` combines them with OR.
+A row whose condition is `NA` is dropped, as in dplyr. That matters when the
+condition is negated:
+
+```{r rows-missing}
+not_long <- h_filter(penguins, !(bill_length_mm > 45))   # NA rows dropped
+outside  <- h_filter_out(penguins, bill_length_mm > 45)  # NA rows kept
+c(filter_not = nrow(not_long), filter_out = nrow(outside))
+```
+
+```{r rows-missing-check, echo = FALSE}
+missing_bills <- nrow(h_filter(penguins, is.na(bill_length_mm)))
+verified(nrow(outside) - nrow(not_long) == missing_bills,
+         sprintf("The difference is exactly the %s penguins without a bill length.", missing_bills))
+```
+
+`h_filter_out()` drops the rows where the condition is `TRUE` and keeps the
+rest, including the unknown ones. `h_drop_na()` removes incomplete rows, either
+across all columns or only those you name:
+
+```{r rows-drop}
+c(all_columns = nrow(h_drop_na(penguins)),
+  body_mass_only = nrow(h_drop_na(penguins, body_mass_g)))
+```
+
+Requiring every variable to be complete removes
+`r inl(nrow(penguins) - nrow(h_drop_na(penguins)))` penguins; requiring only
+body mass removes `r inl(nrow(penguins) - nrow(h_drop_na(penguins, body_mass_g)))`.
+Choose the rule that fits the question.
+
+Sorting and slicing:
+
+```{r rows-slices}
+heaviest <- penguins |>
+  h_arrange(species, desc(body_mass_g)) |>
+  h_slice_head(n = 3, by = species)
+show_h2o(heaviest, c("species", "island", "body_mass_g"), n = 9)
+```
+
+```{r rows-slice-max}
+top_two <- h_slice_max(penguins, body_mass_g, n = 2, by = species)
+show_h2o(top_two, c("species", "island", "body_mass_g", "sex"), n = 9)
+```
+
+`h_slice_head()`, `h_slice_tail()`, `h_slice_min()`, `h_slice_max()` and
+`h_slice_sample()` work on the whole table or, with `by =` or `h_group_by()`,
+on each group. `with_ties = TRUE` (the default) keeps every row tied at the
+cut-off, so `h_slice_max()` may return more than `n` rows per group.
+`h_slice_sample(penguins, n = 5, seed = 42)` draws a reproducible sample in H2O.
+
+### 6 · New columns {#p1-6}
+
+```{r mutate}
+sized <- penguins |>
+  h_mutate(
+    mass_kg    = body_mass_g / 1000,
+    size       = h_case_when(body_mass_g >= 5000 ~ "large",
+                             body_mass_g >= 3500 ~ "medium",
+                             TRUE ~ "small"),
+    bill_ratio = round(bill_length_mm / bill_depth_mm, 2),
+    sex        = h_coalesce(sex, "unknown")
+  )
+show_h2o(sized, c("species", "body_mass_g", "mass_kg", "size", "bill_ratio", "sex"))
+```
+
+```{r mutate-check, echo = FALSE}
+verified(h2o::h2o.max(abs(as_h2o(sized)$mass_kg * 1000 - as_h2o(sized)$body_mass_g), na.rm = TRUE) < 1e-8 &&
+           nrow(h_filter(sized, sex == "unknown")) == nrow(h_filter(penguins, is.na(sex))),
+         "Every mass in kg converts back to grams, and every missing sex became \"unknown\".")
+```
+
+Expressions are evaluated in order, so a later one can use a column created
+earlier in the same call. `h_if_else()`, `h_case_when()`, `h_coalesce()`,
+`h_na_if()` and `h_between()` are the vector helpers; a missing body mass
+falls through every condition of `h_case_when()` to `TRUE ~ "small"` here, so
+handle missing values first when that is not what you want.
+
+To apply the same transformation to several columns, use `h_across()`:
+
+```{r across}
+in_cm <- h_mutate(bills, h_across(starts_with("bill_"), list(cm = function(v) v / 10)))
+names(in_cm)
+```
+
+The function body is translated like any other expression; it may refer to
+other columns and, inside groups, to reductions (section 8). `h_transmute()`
+keeps only the new columns (plus the grouping columns, if any).
+
+### 7 · Summaries by group <span class="new">new in 1.0</span> {#p1-7}
+
+```{r summarise}
+by_species <- h_summarize(penguins,
+  n       = n(),
+  mass    = mean(body_mass_g, na.rm = TRUE),
+  mass_sd = sd(body_mass_g, na.rm = TRUE),
+  islands = n_distinct(island),
+  .by     = species)
+show_h2o(h_arrange(by_species, species))
+```
+
+```{r summarise-check, echo = FALSE}
+verified(h2o::h2o.sum(as_h2o(by_species)$n) == nrow(penguins),
+         sprintf("The three groups account for all %s penguins.", nrow(penguins)))
+```
+
+`.by` groups this call only. `h_group_by()` sets grouping that persists until
+`h_ungroup()`; summaries always return an ungrouped table. A summary may use an
+expression inside a reduction, or combine several reductions:
+
+```{r summarise-expressions}
+spread <- penguins |>
+  h_group_by(species, sex) |>
+  h_summarize(n      = n(),
+              range  = max(body_mass_g, na.rm = TRUE) - min(body_mass_g, na.rm = TRUE),
+              cv     = sd(body_mass_g, na.rm = TRUE) / mean(body_mass_g, na.rm = TRUE),
+              mass_kg = mean(body_mass_g / 1000, na.rm = TRUE))
+show_h2o(h_arrange(spread, species, sex), n = 8)
+```
+
+Penguins with unknown sex form their own group, as in dplyr. Counting has two
+shortcuts: `h_count()` returns one row per group, while `h_add_count()` adds the
+group size to every row and keeps the rows.
+
+```{r counts}
+show_h2o(h_count(penguins, species, island, sort = TRUE))
+names(h_add_count(penguins, species, name = "species_n"))
+```
+
+### 8 · Calculations within groups <span class="new">new in 1.0</span> {#p1-8}
+
+This is where h2oplyr 1.0.0 brings most of its novelties. Inside a grouped
+`h_mutate()`, `h_filter()` or slice, reductions and window helpers are computed
+**per group** and can be mixed freely with ordinary arithmetic.
+
+#### Comparing each penguin with its group
+
+```{r within-groups}
+relative <- penguins |>
+  h_filter(!is.na(body_mass_g)) |>
+  h_mutate(species_mean = mean(body_mass_g),
+           vs_mean      = body_mass_g - species_mean,
+           z            = (body_mass_g - mean(body_mass_g)) / sd(body_mass_g),
+           .by = species)
+show_h2o(relative, c("species", "body_mass_g", "species_mean", "vs_mean", "z"))
+```
+
+```{r within-groups-check, echo = FALSE}
+centred <- h_summarize(relative, mean_gap = mean(vs_mean), sd_z = sd(z), .by = species)
+verified(h2o::h2o.max(abs(as_h2o(centred)$mean_gap)) < 1e-8 &&
+           h2o::h2o.max(abs(as_h2o(centred)$sd_z - 1)) < 1e-8,
+         "Within each species the differences average zero and the z-scores have standard deviation one.")
+```
+
+A reduction inside `h_mutate()` is repeated on every row of its group; without
+groups it uses the whole table, for example `share = body_mass_g / sum(body_mass_g)`.
+The output keeps the input rows in their original order.
+
+#### Windows: previous values, ranks and running totals
+
+Windows depend on order. Here the birds are sorted by mass within species,
+and the original row number breaks ties so that the order is complete:
+
+```{r windows}
+ordered <- penguins |>
+  h_filter(!is.na(body_mass_g)) |>
+  h_mutate(input_row = h_row_number()) |>
+  h_arrange(species, body_mass_g, input_row)
+
+windows <- ordered |>
+  h_group_by(species) |>
+  h_mutate(gap       = body_mass_g - h_lag(body_mass_g),
+           rolling   = h_roll_mean(body_mass_g, k = 3),
+           position  = h_row_number(),
+           heaviest  = h_min_rank(desc(body_mass_g)),
+           pct       = h_percent_rank(body_mass_g),
+           cum_share = h_cumsum(body_mass_g) / sum(body_mass_g))
+show_h2o(windows, c("species", "body_mass_g", "gap", "rolling", "position",
+                    "heaviest", "pct", "cum_share"))
+```
+
+```{r windows-check, echo = FALSE}
+last_rows <- h_filter(windows, position == n())
+verified(nrow(last_rows) == 3 && h2o::h2o.max(abs(as_h2o(last_rows)$cum_share - 1)) < 1e-8 &&
+           h2o::h2o.all(as_h2o(last_rows)$pct == 1),
+         "In each species the running share reaches 1 and the heaviest bird has percent rank 1.")
+```
+
+The first bird of each species has no predecessor, so its `gap` is `NA`; its
+rolling mean uses the rows available so far. The window helpers are:
+
+| Helper | Meaning |
+|:--|:--|
+| `h_lag(x, n)`, `h_lead(x, n)` | value `n` rows before or after, within the group |
+| `h_roll_mean(x, k, partial, na.rm)` | mean of the current and the `k - 1` previous rows |
+| `h_row_number()` | position within the group |
+| `h_min_rank()`, `h_dense_rank()` | ranks with gaps (1, 2, 2, 4) or without (1, 2, 2, 3) |
+| `h_percent_rank()`, `h_cume_dist()` | relative ranks between 0 and 1 |
+| `h_cumsum()`, `h_cummean()`, `h_cummax()`, `h_cummin()` | running summaries; an `NA` makes the rest of its group `NA` |
+
+`desc()` reverses a ranking. A window may take an expression, for example
+`h_lag(body_mass_g / 1000)`.
+
+#### Filtering, slicing and filling within groups
+
+```{r grouped-filter}
+above_average <- h_filter(penguins, body_mass_g > mean(body_mass_g, na.rm = TRUE),
+                          .by = c(species, sex))
+nrow(above_average)
+```
+
+```{r grouped-fill}
+filled <- h_fill(penguins, sex, .by = c(species, island), .direction = "downup")
+c(missing_before = nrow(h_filter(penguins, is.na(sex))),
+  missing_after  = nrow(h_filter(filled, is.na(sex))))
+```
+
+`h_fill()` carries values down or up the current order, never across groups.
+It is shown here for the mechanics: copying the sex of the neighbouring bird is
+not a sound way to impute it.
+
+<div class="box box-key">
+**Key idea.** Grouping can be persistent (`h_group_by()`) or per call (`.by` in
+`h_mutate()`, `h_filter()`, `h_summarize()` and `h_fill()`, `by` in the slices).
+In both cases windows and reductions restart in every group, missing keys form
+their own group, and the rows come back in their input order.
+</div>
+
+### 9 · Combining and reshaping tables {#p1-9}
+
+#### Joins
+
+```{r joins}
+species_info <- h_summarize(penguins, species_mass = mean(body_mass_g, na.rm = TRUE),
+                            .by = species)
+enriched <- h_left_join(penguins, species_info, by = "species",
+                        relationship = "many-to-one")
+c(rows_before = nrow(penguins), rows_after = nrow(enriched))
+```
+
+```{r joins-check, echo = FALSE}
+verified(nrow(enriched) == nrow(penguins) && h2o::h2o.sum(is.na(as_h2o(enriched)$species_mass)) == 0,
+         "The many-to-one join keeps every penguin and finds a species mean for each.")
+```
+
+`relationship = "many-to-one"` stops with an error if the right table had
+duplicated keys, which would multiply rows. Inner, left, right and full joins,
+`h_semi_join()` and `h_anti_join()` are available; `by = c(a = "b")` matches
+differently named keys. Join order is unspecified: sort afterwards if needed.
+For this particular task, `h_mutate(species_mass = mean(body_mass_g, na.rm = TRUE),
+.by = species)` (section 8) gives the same column in one step.
+
+`h_bind_rows()` stacks tables with the same column names and `h_bind_cols()`
+puts tables with the same number of rows side by side.
+
+#### Wide and long formats
+
+```{r reshape}
+wide <- h_summarize(penguins,
+  bill_length_mm = mean(bill_length_mm, na.rm = TRUE),
+  bill_depth_mm  = mean(bill_depth_mm, na.rm = TRUE),
+  .by = species)
+long <- h_pivot_longer(wide, starts_with("bill_"), names_to = "measurement", values_to = "mm")
+back <- h_pivot_wider(long, measurement, mm)
+show_h2o(h_arrange(long, species, measurement))
+```
+
+```{r reshape-check, echo = FALSE}
+w <- as_h2o(h_arrange(wide, species)); b <- as_h2o(h_arrange(back, species))
+verified(nrow(long) == 6 &&
+           h2o::h2o.max(abs(w$bill_length_mm - b$bill_length_mm)) < 1e-8 &&
+           h2o::h2o.max(abs(w$bill_depth_mm - b$bill_depth_mm)) < 1e-8,
+         "Wide → long → wide returns both means for every species.")
+```
+
+`h_pivot_wider()` refuses duplicated id/name combinations instead of choosing
+one value silently: summarise first. `h_unite()` and `h_separate()` join and
+split text columns in H2O.
+
+### 10 · A complete case: unusually heavy penguins {#p1-10}
+
+Which birds are heavy *for their species and sex*? The pipeline keeps the birds
+with known mass and sex, standardises the mass within each group, keeps those
+more than two standard deviations above their group mean and sorts them.
+
+```{r case}
+unusual <- penguins |>
+  h_drop_na(body_mass_g, sex) |>
+  h_group_by(species, sex) |>
+  h_mutate(z = (body_mass_g - mean(body_mass_g)) / sd(body_mass_g),
+           group_size = n()) |>
+  h_filter(z > 2) |>
+  h_ungroup() |>
+  h_arrange(desc(z)) |>
+  h_select(species, sex, island, body_mass_g, z, group_size)
+show_h2o(unusual)
+```
+
+```{r case-summary}
+show_h2o(h_count(unusual, species, sex))
+```
+
+Only `r inl(nrow(unusual))` of `r inl(nrow(h_drop_na(penguins, body_mass_g, sex)))`
+birds pass the threshold. Every step ran in H2O; only the rows on the screen
+were downloaded.
+
+### 11 · Limits, common mistakes and tips {#p1-11}
+
+**Unsupported functions fail explicitly.** The interpreter does not fall back to
+local R:
+
+```{r limits, error = TRUE}
+h_mutate(penguins, scaled = scale(body_mass_g))
+```
+
+Rewrite such calls with supported pieces, for example
+`(body_mass_g - mean(body_mass_g, na.rm = TRUE)) / sd(body_mass_g, na.rm = TRUE)`.
+
+<div class="box box-warn">
+**Common mistakes.**
+
+* Writing `h_filter(p, sex = "male")`: conditions must use `==`; a named
+  condition is rejected.
+* Computing a lag without sorting: windows follow the current order, and H2O
+  does not keep one after joins or summaries.
+* Expecting `h_filter(!cond)` and `h_filter_out(cond)` to agree: they differ in
+  the rows where `cond` is `NA` (section 5).
+* Expecting a local data frame from `h_collect()`: it returns the H2O frame.
+  Download a small result explicitly with `as.data.frame(as_h2o(x))`.
+</div>
+
+**Performance.** Each verb sends work to H2O. Rolling means combine `k` shifted
+copies, grouped running totals need a number of passes that grows with the
+logarithm of the largest group, and conditional choices between categorical
+columns use small lookup joins. These costs are modest for typical tables but
+grow with very wide windows and very many categories.
+
+**Not supported:** arbitrary R functions inside expressions, row-wise
+operations, list-columns, non-equality joins and implicit aggregation when
+widening. `h_nest_by()` returns a list of remote tables per group.
+
+**Exercises.**
+
+1. Find the lightest female of each species with `h_slice_min()` and `by`.
+2. Add to every penguin the share of its body mass in the total of its island.
+3. For each species, compute the difference between each bird's flipper length
+   and the previous one in increasing order of flipper length.
+
+## Part 2 · Coming from dplyr
+
+::: {.chips}
+**In this part**
+[1 · How the comparison works](#p2-1) [2 · Translation table](#p2-2)
+[3 · Same pipelines, same results](#p2-3) [4 · Differences to keep in mind](#p2-4)
+[5 · Summary](#p2-5)
+:::
+
+### 1 · How the comparison works {#p2-1}
+
+h2oplyr follows dplyr's grammar: the same verbs, with an `h_` prefix and
+H2O as the place where the data live. This part translates dplyr code into
+h2oplyr and then checks the translation: a set of pipelines is computed twice,
+by **dplyr on a local data frame** read from the same CSV and by **h2oplyr in
+H2O**. The H2O result is downloaded only to compare it with dplyr's.
+
+dplyr is a suggested package, used only by this part of the guide. If it is not
+installed, the comparison is skipped.
+
+### 2 · Translation table {#p2-2}
+
+<div class="code-table">
+
+| dplyr / tidyr | h2oplyr | Notes |
+|:--|:--|:--|
+| `select()`, `rename()`, `rename_with()`, `relocate()`, `pull()` | `h_select()`, `h_rename()`, `h_rename_with()`, `h_relocate()`, `h_pull()` | `h_pull()` returns a remote column |
+| `filter()`, `filter_out()` | `h_filter()`, `h_filter_out()` | same `NA` rules; `.by` supported |
+| `arrange()`, `desc()`, `distinct()` | `h_arrange()`, `desc()`, `h_distinct()` | sort keys are columns |
+| `slice_head()`, `slice_tail()`, `slice_min()`, `slice_max()`, `slice_sample()` | `h_slice_*()` with `n` and `by` | `prop` only in `h_slice_sample()` |
+| `mutate()`, `transmute()`, `across()` | `h_mutate()`, `h_transmute()`, `h_across()` | `.by` supported |
+| `if_else()`, `case_when()`, `coalesce()`, `na_if()`, `between()` | `h_if_else()`, `h_case_when()`, `h_coalesce()`, `h_na_if()`, `h_between()` | used inside verbs |
+| `group_by()`, `ungroup()`, `group_vars()`, `group_keys()` | `h_group_by()`, `h_ungroup()`, `h_group_vars()`, `h_group_keys()` | |
+| `summarise()`, `count()`, `add_count()` | `h_summarize()`, `h_count()`, `h_add_count()` | `n()`, `n_distinct()`, `mean()`... |
+| `lag()`, `lead()`, `row_number()` | `h_lag()`, `h_lead()`, `h_row_number()` | per group |
+| `min_rank()`, `dense_rank()`, `percent_rank()`, `cume_dist()` | `h_min_rank()`, `h_dense_rank()`, `h_percent_rank()`, `h_cume_dist()` | numeric columns |
+| `cumsum()`, `cummean()`, `cummax()`, `cummin()` | `h_cumsum()`, `h_cummean()`, `h_cummax()`, `h_cummin()` | per group |
+| `left_join()`, `inner_join()`, `right_join()`, `full_join()`, `semi_join()`, `anti_join()` | `h_left_join()`, ... with `by`, `suffix`, `relationship` | equality joins |
+| `bind_rows()`, `bind_cols()` | `h_bind_rows()`, `h_bind_cols()` | same column names required |
+| `tidyr::pivot_longer()`, `pivot_wider()` | `h_pivot_longer()`, `h_pivot_wider()` | no implicit aggregation |
+| `tidyr::separate()`, `unite()`, `fill()` | `h_separate()`, `h_unite()`, `h_fill()` | `h_fill()` accepts `.by` |
+| `tidyr::replace_na()`, `drop_na()` | `h_replace_na()`, `h_drop_na()` | |
+| `collect()` | `as.data.frame(as_h2o(x))` | `h_collect()` keeps the frame in H2O |
+
+</div>
+
+### 3 · Same pipelines, same results {#p2-3}
+
+```{r p2-data, eval = connected && has_dplyr}
+local_penguins <- read.csv(system.file("extdata", "penguins.csv", package = "h2oplyr"),
+                           na.strings = "NA", stringsAsFactors = FALSE)
+dim(local_penguins)
+```
+
+<details>
+<summary>The comparison helper</summary>
+
+`agree()` downloads the h2oplyr result, puts categorical columns and numbers
+in the same form as dplyr's, optionally sorts both by all their columns (for
+results whose row order is unspecified) and compares every cell, missing
+values included, with an absolute tolerance of 10<sup>-8</sup>.
+
+```{r p2-helper, eval = connected && has_dplyr}
+as_plain <- function(d, sort_rows) {
+  d <- as.data.frame(d)
+  for (nm in names(d)) {
+    if (is.factor(d[[nm]])) d[[nm]] <- as.character(d[[nm]])
+    if (is.numeric(d[[nm]])) d[[nm]] <- as.numeric(d[[nm]])
+  }
+  if (sort_rows) d <- d[do.call(order, unname(as.list(d))), , drop = FALSE]
+  rownames(d) <- NULL
+  d
+}
+comparisons <- list()
+agree <- function(case, h2o_result, dplyr_result, sort_rows = FALSE) {
+  a <- as_plain(as.data.frame(as_h2o(h2o_result)), sort_rows)
+  b <- as_plain(dplyr_result, sort_rows)
+  same <- identical(dim(a), dim(b)) && identical(names(a), names(b))
+  gap <- NA_real_
+  if (same) {
+    num <- vapply(a, is.numeric, logical(1))
+    same <- all(is.na(a) == is.na(b)) &&
+      (!any(!num) || all(mapply(identical, a[!num], b[!num])))
+    gap <- if (any(num)) max(0, unlist(Map(function(x, y) abs(x - y), a[num], b[num])), na.rm = TRUE) else 0
+    same <- same && gap < 1e-8
+  }
+  comparisons[[case]] <<- data.frame(Pipeline = case, Rows = nrow(a), Columns = ncol(a),
+                                     `Largest difference` = signif(gap, 2), Agreement = same,
+                                     check.names = FALSE)
+  invisible(same)
+}
+```
+
+</details>
+
+Each pair below shows dplyr code (amber, run locally) and its h2oplyr
+translation (blue, run in H2O).
+
+```{r p2-filter-dplyr, eval = connected && has_dplyr, class.source = "dplyr"}
+d_rows <- local_penguins |>
+  dplyr::filter(body_mass_g >= 5000, sex == "male") |>
+  dplyr::select(species, island, body_mass_g)
+d_out <- dplyr::filter_out(local_penguins, bill_length_mm > 45)
+```
+
+```{r p2-filter, eval = connected && has_dplyr}
+h_rows <- penguins |>
+  h_filter(body_mass_g >= 5000, sex == "male") |>
+  h_select(species, island, body_mass_g)
+h_out <- h_filter_out(penguins, bill_length_mm > 45)
+agree("Filter and select", h_rows, d_rows)
+agree("filter_out() with missing conditions", h_out, d_out)
+```
+
+```{r p2-mutate-dplyr, eval = connected && has_dplyr, class.source = "dplyr"}
+d_new <- local_penguins |>
+  dplyr::mutate(mass_kg = body_mass_g / 1000,
+                size = dplyr::case_when(body_mass_g >= 5000 ~ "large",
+                                        body_mass_g >= 3500 ~ "medium", TRUE ~ "small"),
+                sex = dplyr::coalesce(sex, "unknown"))
+```
+
+```{r p2-mutate, eval = connected && has_dplyr}
+h_new <- penguins |>
+  h_mutate(mass_kg = body_mass_g / 1000,
+           size = h_case_when(body_mass_g >= 5000 ~ "large",
+                              body_mass_g >= 3500 ~ "medium", TRUE ~ "small"),
+           sex = h_coalesce(sex, "unknown"))
+agree("Mutate with case_when() and coalesce()", h_new, d_new)
+```
+
+```{r p2-summary-dplyr, eval = connected && has_dplyr, class.source = "dplyr"}
+d_sum <- local_penguins |>
+  dplyr::summarise(n = dplyr::n(), mass = mean(body_mass_g, na.rm = TRUE),
+                   range = max(body_mass_g, na.rm = TRUE) - min(body_mass_g, na.rm = TRUE),
+                   islands = dplyr::n_distinct(island), .by = c(species, sex))
+d_count <- dplyr::count(local_penguins, species, island)
+```
+
+```{r p2-summary, eval = connected && has_dplyr}
+h_sum <- penguins |>
+  h_summarize(n = n(), mass = mean(body_mass_g, na.rm = TRUE),
+              range = max(body_mass_g, na.rm = TRUE) - min(body_mass_g, na.rm = TRUE),
+              islands = n_distinct(island), .by = c(species, sex))
+h_cnt <- h_count(penguins, species, island)
+agree("Summaries by species and sex", h_sum, d_sum, sort_rows = TRUE)
+agree("Counts", h_cnt, d_count, sort_rows = TRUE)
+```
+
+```{r p2-groups-dplyr, eval = connected && has_dplyr, class.source = "dplyr"}
+d_rel <- local_penguins |>
+  dplyr::mutate(z = (body_mass_g - mean(body_mass_g, na.rm = TRUE)) /
+                  sd(body_mass_g, na.rm = TRUE),
+                size = dplyr::n(), .by = species)
+d_ord <- local_penguins |>
+  dplyr::mutate(input_row = dplyr::row_number()) |>
+  dplyr::arrange(species, body_mass_g, input_row)
+d_win <- d_ord |>
+  dplyr::mutate(gap = body_mass_g - dplyr::lag(body_mass_g),
+                rank = dplyr::min_rank(dplyr::desc(body_mass_g)),
+                dense = dplyr::dense_rank(flipper_length_mm),
+                running = cumsum(body_mass_g), .by = species)
+```
+
+```{r p2-groups, eval = connected && has_dplyr}
+h_rel <- penguins |>
+  h_mutate(z = (body_mass_g - mean(body_mass_g, na.rm = TRUE)) /
+             sd(body_mass_g, na.rm = TRUE),
+           size = n(), .by = species)
+h_ord <- penguins |>
+  h_mutate(input_row = h_row_number()) |>
+  h_arrange(species, body_mass_g, input_row)
+h_win <- h_ord |>
+  h_mutate(gap = body_mass_g - h_lag(body_mass_g),
+           rank = h_min_rank(desc(body_mass_g)),
+           dense = h_dense_rank(flipper_length_mm),
+           running = h_cumsum(body_mass_g), .by = species)
+agree("Group z-scores and sizes", h_rel, d_rel)
+agree("Windows, ranks and running totals", h_win, d_win)
+```
+
+```{r p2-slices-dplyr, eval = connected && has_dplyr, class.source = "dplyr"}
+d_above <- dplyr::filter(local_penguins, body_mass_g > mean(body_mass_g, na.rm = TRUE),
+                         .by = species)
+d_top <- dplyr::slice_max(local_penguins, body_mass_g, n = 2, by = species, na_rm = TRUE)
+d_fill <- local_penguins |>
+  dplyr::group_by(species, island) |>
+  tidyr::fill(sex, .direction = "downup") |>
+  dplyr::ungroup()
+```
+
+```{r p2-slices, eval = connected && has_dplyr}
+h_above <- h_filter(penguins, body_mass_g > mean(body_mass_g, na.rm = TRUE), .by = species)
+h_top <- h_slice_max(penguins, body_mass_g, n = 2, by = species)
+h_fill_sex <- h_fill(penguins, sex, .by = c(species, island), .direction = "downup")
+agree("Filter against the group mean", h_above, d_above)
+agree("Two heaviest per species", h_top, d_top, sort_rows = TRUE)
+if (requireNamespace("tidyr", quietly = TRUE)) agree("Fill within groups", h_fill_sex, d_fill)
+```
+
+```{r p2-joins-dplyr, eval = connected && has_dplyr, class.source = "dplyr"}
+d_info <- dplyr::summarise(local_penguins, species_mass = mean(body_mass_g, na.rm = TRUE),
+                           .by = species)
+d_join <- dplyr::left_join(local_penguins, d_info, by = "species",
+                           relationship = "many-to-one")
+```
+
+```{r p2-joins, eval = connected && has_dplyr}
+h_info <- h_summarize(penguins, species_mass = mean(body_mass_g, na.rm = TRUE), .by = species)
+h_join <- h_left_join(penguins, h_info, by = "species", relationship = "many-to-one")
+agree("Many-to-one left join", h_join, d_join, sort_rows = TRUE)
+```
+
+```{r p2-results, eval = connected && has_dplyr, echo = FALSE}
+results <- do.call(rbind, comparisons)
+rownames(results) <- NULL
+n_ok <- sum(results$Agreement)
+results$Agreement <- ifelse(results$Agreement, '<span class="ok">agree</span>',
+                            '<span class="warn">differ</span>')
+results$`Largest difference` <- ifelse(results$`Largest difference` == 0, "0",
+  format(results$`Largest difference`, scientific = TRUE, digits = 2))
+knitr::kable(results, format = "html", escape = FALSE, align = c("l", "c", "c", "c", "c"),
+             caption = "Results of h2oplyr compared with dplyr, cell by cell") |>
+  (\(k) gsub("<table>", '<table class="text-table">', k, fixed = TRUE))() |>
+  knitr::asis_output()
+```
+
+```{r p2-cards, eval = connected && has_dplyr, echo = FALSE, results = "asis"}
+cells <- sum(vapply(comparisons, function(z) z$Rows * z$Columns, numeric(1)))
+cat(sprintf('<div class="cards">
+<div class="card"><span class="big">%d / %d</span><span class="small">pipelines agree with dplyr</span></div>
+<div class="card"><span class="big">%s</span><span class="small">cells compared, missing values included</span></div>
+<div class="card"><span class="big">%s</span><span class="small">dplyr version used as reference</span></div>
+</div>', n_ok, nrow(results), format(cells, big.mark = ","), as.character(utils::packageVersion("dplyr"))))
+```
+
+```{r p2-stop, eval = connected && has_dplyr, echo = FALSE}
+stopifnot(n_ok == nrow(results))
+```
+
+The package's maintenance checks run a longer list of the same kind, including
+missing group keys, cumulative minima and maxima, every ranking helper and all
+four fill directions.
+
+### 4 · Differences to keep in mind {#p2-4}
+
+| Topic | dplyr | h2oplyr |
+|:--|:--|:--|
+| Where the data are | a local data frame | an H2O frame; `h2o_tbl` is a handle |
+| Expressions | any R function | a closed set of supported functions; others are errors |
+| Row order of summaries and joins | groups sorted / rows kept | unspecified: sort explicitly |
+| Grouped `summarise()` result | may stay grouped (`.groups`) | always ungrouped |
+| Text columns | character vectors | H2O categorical (`enum`) columns |
+| `slice_min()`, `slice_max()` | `na_rm` decides on missing values | missing values are never selected |
+| Sampling | R's random generator | H2O's generator; `seed =` for reproducibility |
+| `across()` with one unnamed function | overwrites the columns | adds `{col}_fn` columns unless `.names = "{.col}"` |
+| `collect()` | returns a tibble | `h_collect()` returns the H2O frame |
+| Not available | `rowwise()`, `nest()`, `join_by()` inequalities, list-columns | — |
+
+<div class="box box-tip">
+**Tip for mixed sessions.** You can attach dplyr and h2oplyr together:
+selection helpers such as `starts_with()` inside h2oplyr verbs always use
+h2oplyr's own versions, and `desc()` and `n()` are read from the expression.
+</div>
+
+### 5 · Summary {#p2-5}
+
+Translating dplyr code is mostly a matter of adding the `h_` prefix. The
+differences come from where the data live: expressions are restricted to what
+H2O can compute, and row order is never implicit. Within those rules, the
+pipelines above give the same numbers as dplyr, cell by cell.
+
+## What's new in 1.0.0
+
+::: {.chips}
+**In this part**
+[1 · At a glance](#new-1) [2 · New features](#new-2) [3 · Fixes](#new-3)
+[4 · Behaviour changes](#new-4) [5 · Upgrading from 0.3.0](#new-5)
+:::
+
+### 1 · At a glance {#new-1}
+
+```{r new-cards, echo = FALSE, results = "asis", eval = TRUE}
+cat(sprintf('<div class="cards">
+<div class="card"><span class="big">Groups</span><span class="small">reductions, windows and running totals in any expression</span></div>
+<div class="card"><span class="big">7</span><span class="small">new functions, %d exported in total</span></div>
+<div class="card"><span class="big">9</span><span class="small">bugs fixed, four of them found by comparing with dplyr</span></div>
+<div class="card card-warn"><span class="big">2</span><span class="small">behaviour changes to review when upgrading</span></div>
+</div>', length(getNamespaceExports("h2oplyr"))))
+```
+
+Version 1.0.0 removes the main limitation of 0.3.0: calculations **within
+groups**. Before, a grouped `h_mutate()` accepted only five direct window calls;
+now reductions such as `mean()` or `n()`, window helpers and running totals can
+be combined freely in `h_mutate()`, `h_filter()` and `h_summarize()`, slices
+and fills respect groups, and categorical columns keep their labels everywhere.
+Every change below is checked against dplyr in [Part 2](#p2-3) and in the
+package's regression tests.
+
+### 2 · New features {#new-2}
+
+<div class="text-table">
+
+| Feature | Example | In this guide |
+|:--|:--|:--|
+| Reductions inside `h_mutate()` and `h_filter()`, repeated on every row of the group | `h_mutate(z = (x - mean(x)) / sd(x), .by = g)` | [§8](#p1-8) |
+| Windows inside expressions, and on expressions | `gap = x - h_lag(x)`, `h_lag(x / 1000)` | [§8](#p1-8) |
+| `.by` in `h_filter()`, `h_filter_out()` and `h_fill()` | `h_filter(x > mean(x), .by = g)` | [§8](#p1-8) |
+| Summaries of expressions and of combined reductions | `mean(x * 2)`, `max(x) - min(x)` | [§7](#p1-7) |
+| Grouped slices with `by` or `h_group_by()` | `h_slice_max(x, n = 2, by = g)` | [§5](#p1-5) |
+| Grouped running totals and the new `h_cummean()` | `h_cumsum(x)`, `h_cummean(x)` per group | [§8](#p1-8) |
+| New ranks `h_dense_rank()`, `h_percent_rank()`, `h_cume_dist()` | `h_percent_rank(desc(x))` | [§8](#p1-8) |
+| Grouped `h_fill()` and the directions `"downup"`, `"updown"` | `h_fill(x, .by = g, .direction = "downup")` | [§8](#p1-8) |
+| New verbs `h_add_count()`, `h_pull()`, `h_rename_with()` | `h_rename_with(toupper, c(a, b))` | [§4](#p1-4), [§7](#p1-7) |
+| `h_transmute()` on grouped tables | keeps the grouping columns | [§6](#p1-6) |
+| `h_across()`: named arguments, `{.col}`/`{.fn}` names, closures that use other columns or reductions | `h_across(c(a, b), list(c = \(v) v - mean(v)))` | [§6](#p1-6) |
+| `h_glimpse()` lists one aligned line per column and uses `width` | `h_glimpse(p, width = 60)` | [§3](#p1-3) |
+| A translation from dplyr, checked cell by cell | 11 pipelines | [Part 2](#p2-1) |
+
+</div>
+
+A taste of 1.0.0 in a single pipeline: each penguin compared with its species,
+its dense rank by mass, and the two heaviest birds of every species and sex.
+
+```{r new-taste}
+taste <- penguins |>
+  h_drop_na(body_mass_g, sex) |>
+  h_mutate(vs_species = body_mass_g - mean(body_mass_g),
+           mass_rank  = h_dense_rank(desc(body_mass_g)),
+           .by = species) |>
+  h_slice_max(body_mass_g, n = 2, with_ties = FALSE, by = c(species, sex))
+show_h2o(taste, c("species", "sex", "body_mass_g", "vs_species", "mass_rank"), n = 6)
+```
+
+### 3 · Fixes {#new-3}
+
+<div class="text-table">
+
+| Area | Problem in 0.3.0 | In 1.0.0 |
+|:--|:--|:--|
+| `h_lag()`, `h_lead()` | in a grouped mutation of a categorical column they returned integer codes | labels are kept |
+| `h_fill()` | filling a categorical column returned integer codes | labels are kept |
+| `h_if_else()`, `h_case_when()`, `h_coalesce()`, `h_na_if()` | codes instead of labels when the result combined categorical columns | labels are kept |
+| `n_distinct()` | `NA` for groups whose key is missing | counted like any other group |
+| Selection helpers | `starts_with()`, `where()`... failed when dplyr was attached after h2oplyr | h2oplyr always uses its own helpers |
+| `h_filter_out()` | dropped rows whose condition was `NA` | keeps them, as `dplyr::filter_out()` |
+| `h_filter()` | a named condition (`y = 3`) silently kept every row | an explicit error |
+| `h_glimpse()` | ignored its `width` argument | uses it |
+| Test fixture | missing group keys were read as the text "NA" | read as true missing values |
+
+</div>
+
+The first four were found by the dplyr comparison of this release. For
+example, choosing between two categorical columns, and looking at the previous
+bird's sex within each island, now give labels:
+
+```{r new-fixes}
+fixed <- penguins |>
+  h_mutate(origin = h_if_else(body_mass_g > 4500, species, island),
+           previous_sex = h_lag(sex), .by = island)
+show_h2o(fixed, c("species", "island", "body_mass_g", "origin", "sex", "previous_sex"), n = 5)
+```
+
+```{r new-fixes-check, echo = FALSE}
+verified(h2o::h2o.isfactor(as_h2o(fixed)$origin) && h2o::h2o.isfactor(as_h2o(fixed)$previous_sex),
+         "Both new columns are categorical columns with labels, not integer codes.")
+```
+
+### 4 · Behaviour changes {#new-4}
+
+<div class="box box-warn">
+**Review these two points when upgrading.**
+
+* `h_filter_out(cond)` now **keeps** the rows where `cond` is `NA`, exactly like
+  `dplyr::filter_out()`. In 0.3.0 those rows were dropped. Use
+  `h_filter(!cond)` if you want the old result ([§5](#p1-5)).
+* `h_filter()` rejects named conditions. `h_filter(p, sex = "male")` used to
+  return every row; now it stops and suggests `==`.
+</div>
+
+Other changes extend what was accepted before and do not alter existing
+results: grouped `h_mutate()` no longer rejects row-wise expressions or
+running totals, window helpers accept expressions instead of bare column names,
+and grouped `h_transmute()` keeps the grouping columns. dplyr and tidyr are new
+*suggested* packages, used only in Part 2; the only runtime dependency is still `h2o`.
+
+### 5 · Upgrading from 0.3.0 {#new-5}
+
+1. Search your code for `h_filter_out(` and decide whether rows with unknown
+   conditions should be kept (new behaviour) or dropped (`h_filter(!cond)`).
+2. If you compared the result of `h_lag()`, `h_fill()` or `h_if_else()` on a
+   categorical column with numbers, compare it with labels instead.
+3. Code that computed group means through a summary and a join can be
+   shortened to one grouped `h_mutate()` ([§8](#p1-8)).
+
+The full list of changes is in `news(package = "h2oplyr")`.
+
+# Glossary
+
+- **H2OFrame:** a table stored in an H2O cluster and accessed from R through a handle.
+- **h2o_tbl:** h2oplyr's wrapper around an H2OFrame and its grouping columns.
+- **Reduction:** a function that turns a group of values into one (`mean()`, `n()`...).
+  Inside `h_mutate()` its result is repeated on every row of the group.
+- **Window helper:** a function whose value depends on neighbouring rows of the
+  same group (`h_lag()`, `h_min_rank()`, `h_cumsum()`...).
+- **Persistent and per-call grouping:** `h_group_by()` keeps the grouping on the
+  result; `.by`/`by` apply it to one call only.
+- **Many-to-one join:** each row on the left matches at most one row on the right.
+- **NA:** a missing value; it is neither zero nor `FALSE`.
+
+# References
+
+- Horst AM, Hill AP, Gorman KB (2020). *palmerpenguins: Palmer Archipelago
+  (Antarctica) penguin data.* [doi:10.5281/zenodo.3960218](https://doi.org/10.5281/zenodo.3960218).
+  CC0. Source, retrieval date and checksum of the bundled CSV:
+  `system.file("extdata", "PROVENANCE.md", package = "h2oplyr")`.
+- Gorman KB, Williams TD, Fraser WR (2014). Ecological sexual dimorphism and
+  environmental variability within a community of Antarctic penguins.
+  *PLoS ONE* 9(3): e90081. [doi:10.1371/journal.pone.0090081](https://doi.org/10.1371/journal.pone.0090081).
+- Wickham H, François R, Henry L, Müller K, Vaughan D. *dplyr: A Grammar of Data
+  Manipulation.* <https://dplyr.tidyverse.org>.
+- H2O.ai. *H2O documentation.* <https://docs.h2o.ai/>.
+
+```{r session, echo = FALSE, results = "asis", eval = connected}
+cat(sprintf('<p class="check">Executed with H2O while building this page: R %s, h2oplyr %s, h2o %s%s.</p>',
+            getRversion(), utils::packageVersion("h2oplyr"), utils::packageVersion("h2o"),
+            if (has_dplyr) paste0(", dplyr ", utils::packageVersion("dplyr")) else ""))
+```

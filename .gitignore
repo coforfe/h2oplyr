@@ -1,0 +1,9 @@
+.Rproj.user
+.Rhistory
+.RData
+.DS_Store
+docs/
+inst/doc
+vignettes/h2oplyr-penguins.html
+*.tar.gz
+*.Rcheck/
